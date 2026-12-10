@@ -1,1 +1,173 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Worship Pad</title>
+<meta name="claude:search" content="Aplikasi worship pad untuk ibadah. Pilih nada dasar dan jenis suara synth pad, lalu tekan pad 1 sampai 7 untuk memainkan chord tangga nada secara berkelanjutan. Mirip Ambient Pad atau Worship Pads untuk musisi gereja.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14172b">
+<style>
+:root{
+  --bg:#14172b; --panel:#1e2240; --line:#323862; --text:#e8eaf8; --mute:#9aa0c8;
+  --glow:#8fb8ff; --pad:#252a4f;
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+}
+@media (prefers-color-scheme: light){
+  :root:not([data-theme="dark"]){--bg:#14172b}
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--text);font-family:"Nunito","Segoe UI",system-ui,sans-serif;min-height:100vh;display:flex;justify-content:center}
+main{width:100%;max-width:560px;padding:16px;display:flex;flex-direction:column;gap:16px}
+h1{font-size:22px;margin:4px 0 0;font-weight:700;letter-spacing:.2px}
+.sub{color:var(--mute);font-size:14px;margin:0}
+.label{font-size:13px;color:var(--mute);margin-bottom:8px}
+.keys{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+.keys button,.sounds button{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:12px 0;font:inherit;font-size:16px;font-weight:600;cursor:pointer}
+.keys button.on,.sounds button.on{background:var(--glow);color:#0d1230;border-color:var(--glow)}
+.sounds{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.sounds button{font-size:14px;padding:12px 4px}
+.pads{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;flex:1}
+.pad{position:relative;min-height:112px;border-radius:22px;border:1px solid var(--line);background:var(--pad);color:var(--text);font:inherit;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;transition:background .25s,box-shadow .25s,transform .1s;touch-action:manipulation}
+.pad:active{transform:scale(.97)}
+.pad .n{font-size:38px;font-weight:700;line-height:1}
+.pad .c{font-size:15px;color:var(--mute)}
+.pad.on{background:#324a8a;border-color:var(--glow);box-shadow:0 0 28px 2px rgba(143,184,255,.45)}
+.pad.on .c{color:var(--text)}
+.pad.wide{grid-column:span 2;min-height:96px}
+.row{display:flex;gap:12px;align-items:center}
+.row input[type=range]{flex:1;accent-color:var(--glow)}
+.stop{background:transparent;color:var(--text);border:1px solid var(--line);border-radius:12px;padding:10px 18px;font:inherit;font-weight:600;cursor:pointer}
+</style>
+</head>
+<body>
+<main>
+  <div>
+    <h1>Worship Pad</h1>
+    <p class="sub">Pilih nada dasar dan suara, lalu tekan pad. Tekan lagi untuk berhenti.</p>
+  </div>
+  <div>
+    <div class="label">Nada dasar</div>
+    <div class="keys" id="keys"></div>
+  </div>
+  <div>
+    <div class="label">Suara</div>
+    <div class="sounds" id="sounds"></div>
+  </div>
+  <div class="pads" id="pads"></div>
+  <div class="row">
+    <span class="label" style="margin:0">Volume</span>
+    <input type="range" id="vol" min="0" max="100" value="70">
+    <button class="stop" id="stop">Stop</button>
+  </div>
+</main>
+<script>
+const NOTES=["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
+const MAJ=[0,2,4,5,7,9,11];
+const QUAL=["","m","m","","","m","dim"];
+const ROMAN=["I","ii","iii","IV","V","vi","vii°"];
+const SOUNDS={
+  "Warm":   {w:["sawtooth","triangle"],det:[-7,7],cut:700,att:2.2,rel:3,lfo:.15},
+  "Strings":{w:["sawtooth","sawtooth","triangle"],det:[-12,0,12],cut:1400,att:1.6,rel:2.5,lfo:.35},
+  "Choir":  {w:["triangle","sine"],det:[-5,5],cut:900,att:2.5,rel:3.5,lfo:.2,vib:5},
+  "Shimmer":{w:["sine","sine","triangle"],det:[-4,4,0],cut:2600,att:3,rel:4,lfo:.1,oct:true},
+  "Glass":  {w:["sine","triangle"],det:[-3,3],cut:3200,att:1.2,rel:3,lfo:.25,oct:true},
+  "Deep":   {w:["sawtooth","square"],det:[-9,9],cut:420,att:3,rel:4,lfo:.08}
+};
+let key=0, snd="Warm", ctx, master, verb, active=null, voices=[];
 
+function init(){
+  if(ctx) {ctx.resume();return}
+  ctx=new (window.AudioContext||window.webkitAudioContext)();
+  master=ctx.createGain(); master.gain.value=vol.value/100*.6;
+  const comp=ctx.createDynamicsCompressor();
+  verb=ctx.createConvolver();
+  const len=ctx.sampleRate*4, buf=ctx.createBuffer(2,len,ctx.sampleRate);
+  for(let c=0;c<2;c++){const d=buf.getChannelData(c);for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/len,2.5)}
+  verb.buffer=buf;
+  const wet=ctx.createGain(); wet.gain.value=.55;
+  master.connect(comp); master.connect(verb); verb.connect(wet); wet.connect(comp);
+  comp.connect(ctx.destination);
+}
+const hz=m=>440*Math.pow(2,(m-69)/12);
+
+function chordMidi(deg){
+  const base=48+key; // C3 + key
+  const s=i=>base+MAJ[i%7]+12*Math.floor(i/7);
+  return [s(deg)-12, s(deg+7)-12+12, s(deg), s(deg+2), s(deg+4)].map(x=>x);
+}
+
+function startChord(deg){
+  const p=SOUNDS[snd], t=ctx.currentTime;
+  const out=ctx.createGain(); out.gain.value=0;
+  out.gain.setValueAtTime(0,t); out.gain.linearRampToValueAtTime(1,t+p.att);
+  const f=ctx.createBiquadFilter(); f.type="lowpass"; f.frequency.value=p.cut; f.Q.value=.6;
+  const lfo=ctx.createOscillator(), lg=ctx.createGain();
+  lfo.frequency.value=p.lfo; lg.gain.value=p.cut*.25; lfo.connect(lg); lg.connect(f.frequency); lfo.start();
+  f.connect(out); out.connect(master);
+  const oscs=[lfo];
+  const mids=chordMidi(deg).slice(0,5);
+  mids.forEach((m,idx)=>{
+    const lvl=idx<2?.9:.7;
+    p.w.forEach((w,j)=>{
+      const o=ctx.createOscillator(); o.type=w; o.frequency.value=hz(m); o.detune.value=p.det[j%p.det.length];
+      if(p.vib){const v=ctx.createOscillator(),vg=ctx.createGain();v.frequency.value=p.vib;vg.gain.value=6;v.connect(vg);vg.connect(o.detune);v.start();oscs.push(v)}
+      const g=ctx.createGain(); g.gain.value=lvl*.07; o.connect(g); g.connect(f); o.start(); oscs.push(o);
+    });
+    if(p.oct && idx>=2){
+      const o=ctx.createOscillator(); o.type="sine"; o.frequency.value=hz(m+12);
+      const g=ctx.createGain(); g.gain.value=.05; o.connect(g); g.connect(f); o.start(); oscs.push(o);
+    }
+  });
+  return {out,oscs,rel:p.rel};
+}
+function stopVoice(v){
+  const t=ctx.currentTime;
+  v.out.gain.cancelScheduledValues(t);
+  v.out.gain.setValueAtTime(v.out.gain.value,t);
+  v.out.gain.linearRampToValueAtTime(0,t+v.rel);
+  setTimeout(()=>v.oscs.forEach(o=>{try{o.stop()}catch(e){}}),v.rel*1000+200);
+}
+function stopAll(){ if(!ctx)return; voices.forEach(stopVoice); voices=[]; active=null; render() }
+
+function press(deg){
+  init();
+  const same=active===deg;
+  voices.forEach(stopVoice); voices=[];
+  if(same){active=null}
+  else{active=deg; voices=[startChord(deg)]}
+  render();
+}
+
+function chordName(deg){return NOTES[(key+MAJ[deg])%12]+QUAL[deg]}
+
+function render(){
+  keys.querySelectorAll("button").forEach((b,i)=>b.classList.toggle("on",i===key));
+  sounds.querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.textContent===snd));
+  pads.querySelectorAll("button").forEach((b,i)=>{
+    b.classList.toggle("on",active===i);
+    b.querySelector(".c").textContent=chordName(i);
+  });
+}
+const keys=document.getElementById("keys"), sounds=document.getElementById("sounds"), pads=document.getElementById("pads"), vol=document.getElementById("vol");
+NOTES.forEach((n,i)=>{const b=document.createElement("button");b.textContent=n;b.onclick=()=>{
+  key=i;
+  if(active!==null){const d=active; voices.forEach(stopVoice); voices=[startChord(d)]}
+  render()};keys.appendChild(b)});
+Object.keys(SOUNDS).forEach(n=>{const b=document.createElement("button");b.textContent=n;b.onclick=()=>{
+  snd=n;
+  if(active!==null){const d=active; voices.forEach(stopVoice); voices=[startChord(d)]}
+  render()};sounds.appendChild(b)});
+for(let i=0;i<7;i++){
+  const b=document.createElement("button");b.className="pad"+(i===6?" wide":"");
+  b.innerHTML='<span class="n">'+(i+1)+'</span><span class="c"></span>';
+  b.onclick=()=>press(i); pads.appendChild(b);
+}
+vol.oninput=()=>{if(master)master.gain.value=vol.value/100*.6};
+document.getElementById("stop").onclick=stopAll;
+render();
+</script>
+</body>
+</html>
