@@ -1,0 +1,9 @@
+CARA MEMBUAT APK (tanpa install apa pun)
+1. Buat akun di github.com (gratis), lalu buat repository baru (Private juga boleh).
+2. Upload SEMUA isi folder ini ke repository, termasuk folder tersembunyi .github.
+   (Di HP: lebih mudah lewat browser mode Desktop; atau pakai laptop.)
+3. Buka tab Actions > "Build APK". Tunggu sekitar 3-5 menit sampai centang hijau.
+4. Klik run tersebut, di bagian Artifacts unduh "WorshipPad-apk" (file zip berisi app-debug.apk).
+5. Ekstrak, kirim ke HP, buka, izinkan "Install dari sumber tidak dikenal".
+
+ALTERNATIF: buka folder ini di Android Studio > Build > Build APK(s).
