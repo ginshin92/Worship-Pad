@@ -102,9 +102,9 @@ function chordMidi(deg){
   return open ? [r-12, r, s(deg+4), r+12] : [r-12, r, s(deg+2), s(deg+4), r+12];
 }
 
-function startVoice(L,deg){
+function startVoice(L,deg,fast){
   const p=SND[layers[L].snd], t=ctx.currentTime;
-  const out=ctx.createGain(); out.gain.value=0; out.gain.setTargetAtTime(1,t,p.att/3); out.connect(layerG[L]);
+  const out=ctx.createGain(); out.gain.value=0; out.gain.setTargetAtTime(1,t,(fast?Math.min(p.att,1.8):p.att)/3); out.connect(layerG[L]);
   const f=ctx.createBiquadFilter(); f.type="lowpass"; f.frequency.value=p.cut; f.Q.value=.4;
   let tail=f;
   if(p.form){[[700,7],[1150,5]].forEach(([fr,g])=>{const k=ctx.createBiquadFilter();k.type="peaking";k.frequency.value=fr;k.Q.value=2;k.gain.value=g;tail.connect(k);tail=k})}
@@ -122,18 +122,29 @@ function startVoice(L,deg){
   });
   return {out,oscs,rel:p.rel};
 }
-function stopVoice(v){
+let fading=[], pt;
+function fadeOut(v,rel){
   const t=ctx.currentTime;
-  v.out.gain.cancelScheduledValues(t); v.out.gain.setValueAtTime(v.out.gain.value,t); v.out.gain.setTargetAtTime(0,t,v.rel/3);
-  setTimeout(()=>v.oscs.forEach(o=>{try{o.stop()}catch(e){}}),v.rel*1500);
+  v.out.gain.cancelScheduledValues(t); v.out.gain.setValueAtTime(v.out.gain.value,t); v.out.gain.setTargetAtTime(0,t,rel/3);
+  fading.push(v);
+  setTimeout(()=>{v.oscs.forEach(o=>{try{o.stop()}catch(e){}}); fading=fading.filter(x=>x!==v)},rel*1500);
 }
-function play(deg){
+function stopVoice(v){ fadeOut(v,Math.min(v.rel,3)) }
+function killFast(v){
+  const t=ctx.currentTime;
+  v.out.gain.cancelScheduledValues(t); v.out.gain.setValueAtTime(v.out.gain.value,t); v.out.gain.setTargetAtTime(0,t,.04);
+  setTimeout(()=>v.oscs.forEach(o=>{try{o.stop()}catch(e){}}),400);
+}
+function playNow(deg){
+  const had=voices.length>0;
   voices.forEach(stopVoice); voices=[];
+  while(fading.length>2) killFast(fading.shift());
   if(deg===null)return;
-  [0,1].forEach(L=>{ if(layers[L].snd) voices.push(startVoice(L,deg)) });
+  [0,1].forEach(L=>{ if(layers[L].snd) voices.push(startVoice(L,deg,had)) });
 }
+function play(deg){ clearTimeout(pt); pt=setTimeout(()=>playNow(deg),110) }
 function press(deg){init(); active=(active===deg)?null:deg; play(active); render()}
-function stopAll(){ if(ctx){voices.forEach(stopVoice);voices=[]} active=null; render() }
+function stopAll(){ clearTimeout(pt); if(ctx){voices.forEach(stopVoice);voices=[]} active=null; render() }
 const chordName=d=>NOTES[(key+MAJ[d])%12]+QUAL[d];
 
 const $=id=>document.getElementById(id);
