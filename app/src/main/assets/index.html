@@ -48,6 +48,7 @@ button{font:inherit;cursor:pointer}
   <div class="layer">
     <div class="lh"><b style="color:var(--text)">Layer 2</b><span>vol</span><input type="range" id="v1" min="0" max="100" value="55"></div>
     <div class="row" id="s1"></div>
+    <div class="lh"><span>Octave</span><div class="row" id="oct" style="flex:1"></div></div>
   </div>
   <div><div class="label">Voicing</div><div class="two" id="voic"></div></div>
   <div class="pads" id="pads"></div>
@@ -67,7 +68,7 @@ const SND={
 };
 const NAMES=Object.keys(SND);
 let key=0, open=true, active=null, ctx, master, fxIn, layerG=[], voices=[];
-const layers=[{snd:"Warm"},{snd:"Shimmer"}];
+const layers=[{snd:"Warm"},{snd:"Shimmer",oct:0}];
 
 function init(){
   if(ctx){ctx.resume();return}
@@ -112,7 +113,7 @@ function startVoice(L,deg){
   const oscs=[lfo]; let n=0;
   chordMidi(deg).forEach((m,idx)=>{
     p.o.forEach((sp,j)=>{
-      const o=ctx.createOscillator(); o.type=sp.t; o.frequency.value=hz(m+12*(sp.o||0)); o.detune.value=sp.d;
+      const o=ctx.createOscillator(); o.type=sp.t; o.frequency.value=hz(m+12*(sp.o||0)+12*(layers[L].oct||0)); o.detune.value=sp.d;
       if(p.vib){const v=ctx.createOscillator(),vg=ctx.createGain();v.frequency.value=p.vib+j*.3;vg.gain.value=7;v.connect(vg);vg.connect(o.detune);v.start();oscs.push(v)}
       const pan=ctx.createStereoPanner(); pan.pan.value=((n++%5)-2)*.3;
       const g=ctx.createGain(); g.gain.value=(sp.g||1)*(idx===0?.55:.8)*.05;
@@ -144,6 +145,7 @@ NOTES.forEach((n,i)=>chip($("keys"),n,()=>{key=i; if(active!==null)play(active);
   $("v"+L).oninput=e=>{if(layerG[L])layerG[L].gain.value=e.target.value/100};
 });
 chip($("voic"),"Open (1-5-8)",()=>{open=true; if(active!==null)play(active); render()});
+[-2,-1,0,1,2].forEach(v=>chip($("oct"),(v>0?"+":"")+v,()=>{layers[1].oct=v; if(active!==null)play(active); render()}));
 chip($("voic"),"Full chord",()=>{open=false; if(active!==null)play(active); render()});
 for(let i=0;i<7;i++){
   const b=document.createElement("button"); b.className="pad"+(i===6?" wide":"");
@@ -155,6 +157,7 @@ function render(){
   [...$("keys").children].forEach((b,i)=>b.classList.toggle("on",i===key));
   [0,1].forEach(L=>[...$("s"+L).children].forEach(b=>b.classList.toggle("on",(b.textContent==="Off"?null:b.textContent)===layers[L].snd)));
   [...$("voic").children].forEach((b,i)=>b.classList.toggle("on",(i===0)===open));
+  [...$("oct").children].forEach((b,i)=>b.classList.toggle("on",[-2,-1,0,1,2][i]===layers[1].oct));
   [...$("pads").children].forEach((b,i)=>{b.classList.toggle("on",active===i);b.querySelector(".c").textContent=chordName(i)});
 }
 render();
